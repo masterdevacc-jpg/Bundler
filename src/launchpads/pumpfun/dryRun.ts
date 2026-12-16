@@ -12,7 +12,6 @@ import { assembleBundle } from "../../bundle/assemble.ts";
 import { discriminator } from "./discriminator.ts";
 import { LAMPORTS_PER_SOL, PUMP_PROGRAM } from "./constants.ts";
 
-const JITO_AMSTERDAM = "https://amsterdam.mainnet.block-engine.jito.wtf";
 const BASE_FEE_PER_SIGNATURE = 5000n;
 
 const NAME = "Dry Run";
@@ -154,7 +153,81 @@ function failingInstructionIndex(err: unknown, logs: string[] | null): number | 
   return undefined;
 }
 
-async function simulate(txs: VersionedTransaction[]): Promise<SimResponse> {
+function printTxResult(tx: VersionedTransaction, plan: TxPlan, result: SimTxResult): void {
+  console.log(`  status:         ${result.err ? "FAILED" : "ok"}`);
+  if (result.unitsConsumed !== undefined) {
+    console.log(`  units consumed: ${result.unitsConsumed.toLocaleString()} / ${plan.computeUnits.toLocaleString()}`);
+  }
+  if (result.err) {
+    const failedIx = failingInstructionIndex(result.err, result.logs);
+    if (failedIx !== undefined) console.log(`  failing ix:     #${failedIx} ${instructionName(tx, failedIx)}`);
+    console.log(`  error:          ${json(result.err)}`);
+  }
+  console.log("  logs:");
+  for (const line of result.logs ?? ["(none)"]) console.log(`    ${line}`);
+}
+
+/**
+ * Fallback: simulate tx 0 on its own via the regular RPC. The buy and tip txs
+ * can't be checked this way, since they depend on the mint created in tx 0.
+ */
+async function weakCheckTx0(tx: VersionedTransaction, plan: TxPlan): Promise<void> {
+  console.log(`\n=== WEAK CHECK, tx 0 only (simulateTransaction @ ${RPC_URL}) ===`);
+  console.log("Simulated alone with sigVerify=false, replaceRecentBlockhash=true.");
+  console.log("Txs 1+ are NOT checked: they depend on state created by tx 0.");
+  console.log(`\n--- [tx 0] ${plan.label} ---`);
+
+  try {
+    const { context, value } = await connection.simulateTransaction(tx, {
+      sigVerify: false,
+      replaceRecentBlockhash: true,
+      commitment: "confirmed",
+    });
+    console.log(`  slot:           ${context.slot}`);
+    printTxResult(tx, plan, { err: value.err, logs: value.logs, unitsConsumed: value.unitsConsumed });
+  } catch (err) {
+    console.log("  simulateTransaction request failed. Full error object:");
+    console.log(err);
+  }
+}
+
+/** Returns false if the simulation could not be run (request/method error), so the caller can fall back. */
+async function simulateBundle(url: string, txs: VersionedTransaction[], plans: TxPlan[]): Promise<boolean> {
+  console.log(`\n=== SIMULATION (simulateBundle @ ${url}) ===`);
+
+  let response: SimResponse;
+  try {
+    response = await requestSimulateBundle(url, txs);
+  } catch (err) {
+    console.log("simulateBundle request failed. Full error object:");
+    console.log(err);
+    return false;
+  }
+
+  if (response.error || !response.result?.value) {
+    console.log("simulateBundle returned an error. Full error object:");
+    console.log(json(response.error ?? response));
+    return false;
+  }
+
+  const { summary, transactionResults } = response.result.value;
+  console.log(`slot:    ${response.result.context?.slot ?? "?"}`);
+  console.log(`summary: ${summary === "succeeded" ? "succeeded" : "FAILED"}`);
+  if (summary !== "succeeded") {
+    console.log("Full error object:");
+    console.log(json(summary.failed));
+  }
+
+  txs.forEach((tx, i) => {
+    console.log(`\n--- [tx ${i}] ${plans[i].label} ---`);
+    const result = transactionResults[i];
+    if (result) printTxResult(tx, plans[i], result);
+    else console.log("  not executed (bundle stopped before this tx)");
+  });
+  return true;
+}
+
+async function requestSimulateBundle(url: string, txs: VersionedTransaction[]): Promise<SimResponse> {
   const body = {
     jsonrpc: "2.0",
     id: 1,
@@ -171,7 +244,7 @@ async function simulate(txs: VersionedTransaction[]): Promise<SimResponse> {
     ],
   };
 
-  const res = await fetch(`${JITO_AMSTERDAM}/api/v1/bundles`, {
+  const res = await fetch(url, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
@@ -184,44 +257,6 @@ async function simulate(txs: VersionedTransaction[]): Promise<SimResponse> {
   } catch {
     return { error: { code: res.status, message: `non-JSON response (HTTP ${res.status})`, data: text } };
   }
-}
-
-function printSimulation(txs: VersionedTransaction[], plans: TxPlan[], response: SimResponse): void {
-  console.log(`\n=== SIMULATION (simulateBundle @ ${JITO_AMSTERDAM}) ===`);
-
-  if (response.error || !response.result?.value) {
-    console.log("Simulation request failed. Full error object:");
-    console.log(json(response.error ?? response));
-    return;
-  }
-
-  const { summary, transactionResults } = response.result.value;
-  console.log(`slot:    ${response.result.context?.slot ?? "?"}`);
-  console.log(`summary: ${summary === "succeeded" ? "succeeded" : "FAILED"}`);
-  if (summary !== "succeeded") {
-    console.log("Full error object:");
-    console.log(json(summary.failed));
-  }
-
-  txs.forEach((tx, i) => {
-    const result = transactionResults[i];
-    console.log(`\n--- [tx ${i}] ${plans[i].label} ---`);
-    if (!result) {
-      console.log("  not executed (bundle stopped before this tx)");
-      return;
-    }
-    console.log(`  status:         ${result.err ? "FAILED" : "ok"}`);
-    if (result.unitsConsumed !== undefined) {
-      console.log(`  units consumed: ${result.unitsConsumed.toLocaleString()} / ${plans[i].computeUnits.toLocaleString()}`);
-    }
-    if (result.err) {
-      const failedIx = failingInstructionIndex(result.err, result.logs);
-      if (failedIx !== undefined) console.log(`  failing ix:     #${failedIx} ${instructionName(tx, failedIx)}`);
-      console.log(`  error:          ${json(result.err)}`);
-    }
-    console.log("  logs:");
-    for (const line of result.logs ?? ["(none)"]) console.log(`    ${line}`);
-  });
 }
 
 async function main(): Promise<void> {
@@ -259,7 +294,15 @@ async function main(): Promise<void> {
   });
 
   await printPlan(plans);
-  printSimulation(txs, plans, await simulate(txs));
+
+  const simUrl = process.env.JITO_SIM_URL?.trim();
+  if (!simUrl) {
+    console.log("\nJITO_SIM_URL is not set; skipping simulateBundle.");
+    await weakCheckTx0(txs[0], plans[0]);
+  } else if (!(await simulateBundle(simUrl, txs, plans))) {
+    await weakCheckTx0(txs[0], plans[0]);
+  }
+
   console.log("\nDry run complete. Nothing was sent.");
 }
 
