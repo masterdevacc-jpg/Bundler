@@ -80,10 +80,11 @@ function instructionName(tx: VersionedTransaction, index: number): string {
   return program.toBase58();
 }
 
-function planFor(tx: VersionedTransaction, label: string, buyLamports: bigint): TxPlan {
+function planFor(tx: VersionedTransaction, label: string): TxPlan {
   const keys = tx.message.staticAccountKeys;
   let computeUnits = 0;
   let microLamports = 0n;
+  let buyLamports = 0n;
   let tip: TxPlan["tip"];
 
   for (const ix of tx.message.compiledInstructions) {
@@ -95,6 +96,10 @@ function planFor(tx: VersionedTransaction, label: string, buyLamports: bigint): 
       if (data[0] === 3) microLamports = data.readBigUInt64LE(1);
     } else if (program.equals(SystemProgram.programId) && data.readUInt32LE(0) === 2) {
       tip = { account: keys[ix.accountKeyIndexes[1]], lamports: data.readBigUInt64LE(4) };
+    } else if (program.equals(PUMP_PROGRAM) && data.subarray(0, 8).equals(discriminator("buy"))) {
+      // buy data: disc(8) + amount(u64)@8 + max_sol_cost(u64)@16 + flag(1). Read the SOL cap back
+      // out of the built tx so the plan reports what would actually be sent (intended * headroom).
+      buyLamports += data.readBigUInt64LE(16);
     }
   }
 
@@ -288,9 +293,9 @@ async function main(): Promise<void> {
   });
 
   const plans = txs.map((tx, i) => {
-    if (i === 0) return planFor(tx, "create + dev buy", DEV_BUY_LAMPORTS);
-    if (i === txs.length - 1) return planFor(tx, "tip", 0n);
-    return planFor(tx, `buyer ${i}`, LAMPORTS_PER_BUYER);
+    if (i === 0) return planFor(tx, "create + dev buy");
+    if (i === txs.length - 1) return planFor(tx, "tip");
+    return planFor(tx, `buyer ${i}`);
   });
 
   await printPlan(plans);
