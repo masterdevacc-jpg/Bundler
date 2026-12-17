@@ -22,7 +22,8 @@ export async function submitBundle(
     jsonrpc: "2.0",
     id: 1,
     method: "sendBundle",
-    params: [encoded],
+    // sendBundle defaults to base58; declare base64 explicitly.
+    params: [encoded, { encoding: "base64" }],
   });
 
   const attempts = ENDPOINTS.map(async (endpoint): Promise<SubmitResult> => {
@@ -33,14 +34,24 @@ export async function submitBundle(
       signal: AbortSignal.timeout(timeoutMs),
     });
 
-    const json = (await res.json()) as { result?: string; error?: { message: string } };
+    const text = await res.text();
+    let json: { result?: string; error?: { message?: string } };
+    try {
+      json = JSON.parse(text) as { result?: string; error?: { message?: string } };
+    } catch {
+      throw new Error(`${endpoint}: HTTP ${res.status} ${text.slice(0, 200)}`);
+    }
     if (!res.ok || !json.result) {
-      throw new Error(`${endpoint}: ${json.error?.message ?? res.status}`);
+      throw new Error(`${endpoint}: ${json.error?.message ?? `HTTP ${res.status} ${text.slice(0, 200)}`}`);
     }
     return { bundleId: json.result, endpoint };
   });
 
-  return Promise.any(attempts);
+  return Promise.any(attempts).catch((err: unknown) => {
+    const errors = err instanceof AggregateError ? err.errors : [err];
+    const detail = errors.map((e) => `  - ${e instanceof Error ? e.message : String(e)}`).join("\n");
+    throw new Error(`all Jito endpoints rejected the bundle:\n${detail}`);
+  });
 }
 
 export async function waitForBundle(bundleId: string, timeoutMs = 30000): Promise<boolean> {
