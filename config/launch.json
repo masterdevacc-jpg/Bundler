@@ -6,5 +6,6 @@
   "devBuyLamports": 80000000,
   "lamportsPerBuyer": 400000000,
   "tipLamports": 5000000,
-  "maxTotalSol": 1.6
+  "maxTotalSol": 1.6,
+  "metadataUri": "https://raw.githubusercontent.com/masterdevacc-jpg/Bundler/main/assets/metadata.json"
 }

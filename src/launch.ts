@@ -19,6 +19,7 @@ type LaunchConfig = {
   tipLamports: number;
   maxTotalSol: number;
   description?: string;
+  metadataUri?: string;
 };
 
 function loadConfig(path = "config/launch.json"): LaunchConfig {
@@ -43,13 +44,15 @@ async function main(): Promise<void> {
   console.log(`buyers: ${buyers.length}`);
 
   console.log("\n=== METADATA ===");
-  const metadataUri = await uploadMetadata({
-    name: cfg.name,
-    symbol: cfg.symbol,
-    description: cfg.description ?? cfg.name,
-    imagePath: cfg.imagePath,
-  });
-  console.log(`metadataUri: ${metadataUri}`);
+  const metadataUri =
+    cfg.metadataUri ??
+    (await uploadMetadata({
+      name: cfg.name,
+      symbol: cfg.symbol,
+      description: cfg.description ?? cfg.name,
+      imagePath: cfg.imagePath,
+    }));
+  console.log(`metadataUri: ${metadataUri}${cfg.metadataUri ? " (from config)" : ""}`);
 
   const txs = await assembleBundle({
     connection,
