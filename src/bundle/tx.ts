@@ -18,7 +18,9 @@ export async function buildTx(
   const { blockhash } = await connection.getLatestBlockhash("confirmed");
 
   const instructions = [
-    ComputeBudgetProgram.setComputeUnitLimit({ units: jitter(220_000, 0.2) }),
+    // The create + dev-buy tx (with a Metaplex CPI and a long metadata URI) needs ~210k CU,
+    // so keep the limit comfortably above that; a low jittered limit fails ProgramFailedToComplete.
+    ComputeBudgetProgram.setComputeUnitLimit({ units: jitter(400_000, 0.1) }),
     ComputeBudgetProgram.setComputeUnitPrice({ microLamports: jitter(50_000, 0.4) }),
     ...ixs,
   ];

@@ -1,0 +1,10 @@
+{
+  "name": "Test Launch",
+  "symbol": "TST",
+  "imagePath": "assets/test.png",
+  "buyerCount": 3,
+  "devBuyLamports": 80000000,
+  "lamportsPerBuyer": 400000000,
+  "tipLamports": 5000000,
+  "maxTotalSol": 1.6
+}

@@ -3,6 +3,7 @@ import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAd
 import { buildCreateIx } from "../launchpads/pumpfun/create.ts";
 import { buildBuyIx } from "../launchpads/pumpfun/buy.ts";
 import { feeConfigPda } from "../launchpads/pumpfun/accounts.ts";
+import { FEE_RECIPIENT, GLOBAL } from "../launchpads/pumpfun/constants.ts";
 import { buildTipIx, buildTx, sign } from "./tx.ts";
 import { tipAccountQueue, tipLamports } from "./tip.ts";
 import type { SignedBundle } from "./types.ts";
@@ -21,6 +22,8 @@ const DEFAULT_FEE_BPS = 125n;
 // bytes, then fee_tiers (u32 length @65; first tier @69 = market_cap u128(16) + fees(24)).
 const FEE_TIERS_LEN_OFFSET = 65;
 const FEE_TIER0_BASE = 69;
+// GLOBAL.fee_recipient: disc(8) + initialized(1) + authority(32) = offset 41.
+const GLOBAL_FEE_RECIPIENT_OFFSET = 41;
 
 // Slippage headroom: charge the intended amount but allow the buy to spend up to 1.15x.
 const SOL_HEADROOM_NUM = 115n;
@@ -32,7 +35,6 @@ export type AssembleOpts = {
   mint: Keypair;
   buyers: Keypair[];
   lamportsPerBuyer: bigint;
-  tokenAmountPerBuyer: bigint;
   devBuyLamports: bigint;
   tipLamports: number;
   name: string;
@@ -59,16 +61,28 @@ async function readFeeBps(connection: Connection): Promise<bigint> {
   }
 }
 
-/** Tokens out for `maxSolCost` lamports (fee included) on a fresh curve. */
-function initialCurveTokensOut(maxSolCost: bigint, feeBps: bigint): bigint {
-  const solIn = (maxSolCost * 10_000n) / (10_000n + feeBps);
-  return (INITIAL_VIRTUAL_TOKEN_RESERVES * solIn) / (INITIAL_VIRTUAL_SOL_RESERVES + solIn);
+/** GLOBAL.fee_recipient at build time; the FEE_RECIPIENT constant if it can't be read. */
+async function readFeeRecipient(connection: Connection): Promise<PublicKey> {
+  try {
+    const info = await connection.getAccountInfo(GLOBAL);
+    if (!info || info.data.length < GLOBAL_FEE_RECIPIENT_OFFSET + 32) return FEE_RECIPIENT;
+    return new PublicKey(info.data.subarray(GLOBAL_FEE_RECIPIENT_OFFSET, GLOBAL_FEE_RECIPIENT_OFFSET + 32));
+  } catch {
+    return FEE_RECIPIENT;
+  }
+}
+
+/** Tokens out for `solLamports` (fee included) on a curve with the given virtual reserves. */
+function tokensForSol(solLamports: bigint, feeBps: bigint, vSol: bigint, vToken: bigint): bigint {
+  const solIn = (solLamports * 10_000n) / (10_000n + feeBps);
+  return (vToken * solIn) / (vSol + solIn);
 }
 
 function buyIxs(
   mint: PublicKey,
   buyer: PublicKey,
   creator: PublicKey,
+  feeRecipient: PublicKey,
   tokenAmount: bigint,
   maxSolCost: bigint,
 ): TransactionInstruction[] {
@@ -79,7 +93,7 @@ function buyIxs(
       buyer,
       mint,
     ),
-    buildBuyIx({ mint, buyer, creator, tokenAmount, maxSolCost }),
+    buildBuyIx({ mint, buyer, creator, feeRecipient, tokenAmount, maxSolCost }),
   ];
 }
 
@@ -93,17 +107,33 @@ export async function assembleBundle(opts: AssembleOpts): Promise<SignedBundle> 
   const creator = dev.publicKey;
   const mintKey = mint.publicKey;
   const feeBps = await readFeeBps(connection);
+  const feeRecipient = await readFeeRecipient(connection);
+
+  // Walk the curve in bundle order (dev buy, then each buyer) so every buy asks for the exact
+  // token amount its SOL buys; maxSolCost carries the headroom on top.
+  let vSol = INITIAL_VIRTUAL_SOL_RESERVES;
+  let vToken = INITIAL_VIRTUAL_TOKEN_RESERVES;
+  const step = (solLamports: bigint): bigint => {
+    const solIn = (solLamports * 10_000n) / (10_000n + feeBps);
+    const tokensOut = (vToken * solIn) / (vSol + solIn);
+    vSol += solIn;
+    vToken -= tokensOut;
+    return tokensOut;
+  };
+
+  const devTokens = step(opts.devBuyLamports);
+  const buyerBuys = buyers.map((buyer) => ({ buyer, tokens: step(opts.lamportsPerBuyer) }));
 
   const createTx = buildTx(connection, creator, [
     buildCreateIx({ mint, creator, name: opts.name, symbol: opts.symbol, uri: opts.uri }),
-    ...buyIxs(mintKey, creator, creator, initialCurveTokensOut(opts.devBuyLamports, feeBps), withHeadroom(opts.devBuyLamports)),
+    ...buyIxs(mintKey, creator, creator, feeRecipient, devTokens, withHeadroom(opts.devBuyLamports)),
   ]).then((tx) => sign(tx, [dev, mint]));
 
-  const buyerTxs = buyers.map((buyer) =>
+  const buyerTxs = buyerBuys.map(({ buyer, tokens }) =>
     buildTx(
       connection,
       buyer.publicKey,
-      buyIxs(mintKey, buyer.publicKey, creator, opts.tokenAmountPerBuyer, withHeadroom(opts.lamportsPerBuyer)),
+      buyIxs(mintKey, buyer.publicKey, creator, feeRecipient, tokens, withHeadroom(opts.lamportsPerBuyer)),
     ).then((tx) => sign(tx, [buyer])),
   );
 

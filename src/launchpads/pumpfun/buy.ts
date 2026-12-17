@@ -1,7 +1,7 @@
 import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { borshU64, discriminator } from "./discriminator.ts";
-import { BUYBACK_FEE_RECIPIENTS, EVENT_AUTHORITY, FEE_PROGRAM, FEE_RECIPIENT, GLOBAL, PUMP_PROGRAM } from "./constants.ts";
+import { BUYBACK_FEE_RECIPIENTS, EVENT_AUTHORITY, FEE_PROGRAM, GLOBAL, PUMP_PROGRAM } from "./constants.ts";
 import {
   bondingCurvePda,
   bondingCurveV2Pda,
@@ -15,6 +15,7 @@ export type BuyArgs = {
   mint: PublicKey;
   buyer: PublicKey;
   creator: PublicKey;
+  feeRecipient: PublicKey;
   tokenAmount: bigint;
   maxSolCost: bigint;
 };
@@ -24,7 +25,7 @@ function pickBuybackFeeRecipient(): PublicKey {
   return BUYBACK_FEE_RECIPIENTS[Math.floor(Math.random() * BUYBACK_FEE_RECIPIENTS.length)];
 }
 
-export function buildBuyIx({ mint, buyer, creator, tokenAmount, maxSolCost }: BuyArgs): TransactionInstruction {
+export function buildBuyIx({ mint, buyer, creator, feeRecipient, tokenAmount, maxSolCost }: BuyArgs): TransactionInstruction {
   const bondingCurve = bondingCurvePda(mint);
 
   // Data: 8-byte discriminator + amount(u64) + maxSolCost(u64) + one trailing flag byte
@@ -34,7 +35,7 @@ export function buildBuyIx({ mint, buyer, creator, tokenAmount, maxSolCost }: Bu
 
   const keys = [
     { pubkey: GLOBAL, isSigner: false, isWritable: false },
-    { pubkey: FEE_RECIPIENT, isSigner: false, isWritable: true },
+    { pubkey: feeRecipient, isSigner: false, isWritable: true },
     { pubkey: mint, isSigner: false, isWritable: false },
     { pubkey: bondingCurve, isSigner: false, isWritable: true },
     { pubkey: getAssociatedTokenAddressSync(mint, bondingCurve, true), isSigner: false, isWritable: true },

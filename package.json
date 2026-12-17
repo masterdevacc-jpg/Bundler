@@ -5,7 +5,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "wallet:gen": "tsx src/wallet/generate.ts",
-    "dry:run": "tsx src/launchpads/pumpfun/dryRun.ts"
+    "dry:run": "tsx src/launchpads/pumpfun/dryRun.ts",
+    "launch": "tsx src/launch.ts"
   },
   "dependencies": {
     "@solana/spl-token": "^0.4.9",

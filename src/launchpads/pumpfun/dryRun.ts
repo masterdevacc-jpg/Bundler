@@ -1,18 +1,11 @@
-import {
-  ComputeBudgetProgram,
-  Keypair,
-  PublicKey,
-  SystemProgram,
-  VersionedTransaction,
-} from "@solana/web3.js";
+import { ComputeBudgetProgram, Keypair, SystemProgram, VersionedTransaction } from "@solana/web3.js";
 import { ASSOCIATED_TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { connection, RPC_URL } from "../../rpc/connection.ts";
 import { loadWallets } from "../../wallet/load.ts";
 import { assembleBundle } from "../../bundle/assemble.ts";
+import { planFor, printPlan, type TxPlan } from "../../bundle/plan.ts";
 import { discriminator } from "./discriminator.ts";
-import { LAMPORTS_PER_SOL, PUMP_PROGRAM } from "./constants.ts";
-
-const BASE_FEE_PER_SIGNATURE = 5000n;
+import { PUMP_PROGRAM } from "./constants.ts";
 
 const NAME = "Dry Run";
 const SYMBOL = "DRY";
@@ -20,18 +13,6 @@ const URI = "https://example.com/dry-run.json";
 const LAMPORTS_PER_BUYER = 500_000_000n;
 const DEV_BUY_LAMPORTS = 100_000_000n;
 const TIP_LAMPORTS = 5_000_000;
-const TOKEN_AMOUNT_PER_BUYER = 10_000_000_000_000n;
-
-type TxPlan = {
-  label: string;
-  payer: PublicKey;
-  buyLamports: bigint;
-  computeUnits: number;
-  microLamports: bigint;
-  priorityFeeLamports: bigint;
-  baseFeeLamports: bigint;
-  tip?: { account: PublicKey; lamports: bigint };
-};
 
 type SimTxResult = {
   err: unknown;
@@ -49,8 +30,6 @@ type SimResponse = {
   };
   error?: { code: number; message: string; data?: unknown };
 };
-
-const sol = (lamports: bigint) => `${(Number(lamports) / LAMPORTS_PER_SOL).toFixed(6)} SOL`;
 
 const json = (value: unknown) =>
   JSON.stringify(value, (_, v) => (typeof v === "bigint" ? v.toString() : v), 2);
@@ -78,70 +57,6 @@ function instructionName(tx: VersionedTransaction, index: number): string {
     return "pump.<unknown>";
   }
   return program.toBase58();
-}
-
-function planFor(tx: VersionedTransaction, label: string): TxPlan {
-  const keys = tx.message.staticAccountKeys;
-  let computeUnits = 0;
-  let microLamports = 0n;
-  let buyLamports = 0n;
-  let tip: TxPlan["tip"];
-
-  for (const ix of tx.message.compiledInstructions) {
-    const program = keys[ix.programIdIndex];
-    const data = Buffer.from(ix.data);
-
-    if (program.equals(ComputeBudgetProgram.programId)) {
-      if (data[0] === 2) computeUnits = data.readUInt32LE(1);
-      if (data[0] === 3) microLamports = data.readBigUInt64LE(1);
-    } else if (program.equals(SystemProgram.programId) && data.readUInt32LE(0) === 2) {
-      tip = { account: keys[ix.accountKeyIndexes[1]], lamports: data.readBigUInt64LE(4) };
-    } else if (program.equals(PUMP_PROGRAM) && data.subarray(0, 8).equals(discriminator("buy"))) {
-      // buy data: disc(8) + amount(u64)@8 + max_sol_cost(u64)@16 + flag(1). Read the SOL cap back
-      // out of the built tx so the plan reports what would actually be sent (intended * headroom).
-      buyLamports += data.readBigUInt64LE(16);
-    }
-  }
-
-  return {
-    label,
-    payer: keys[0],
-    buyLamports,
-    computeUnits,
-    microLamports,
-    priorityFeeLamports: (BigInt(computeUnits) * microLamports + 999_999n) / 1_000_000n,
-    baseFeeLamports: BASE_FEE_PER_SIGNATURE * BigInt(tx.message.header.numRequiredSignatures),
-    tip,
-  };
-}
-
-async function printPlan(plans: TxPlan[]): Promise<void> {
-  console.log(`\n=== BUNDLE PLAN (${plans.length} txs) ===`);
-  console.log(`RPC: ${RPC_URL}`);
-
-  const balances = await Promise.all(plans.map((p) => connection.getBalance(p.payer)));
-  let total = 0n;
-
-  plans.forEach((p, i) => {
-    const committed = p.buyLamports + p.priorityFeeLamports + p.baseFeeLamports + (p.tip?.lamports ?? 0n);
-    total += committed;
-
-    console.log(`\n[tx ${i}] ${p.label}`);
-    console.log(`  wallet:        ${p.payer.toBase58()}`);
-    console.log(`  balance:       ${sol(BigInt(balances[i]))}`);
-    if (p.buyLamports > 0n) console.log(`  buy (max):     ${sol(p.buyLamports)}`);
-    console.log(`  compute units: ${p.computeUnits.toLocaleString()}`);
-    console.log(`  priority fee:  ${p.microLamports.toLocaleString()} µlamports/CU = ${sol(p.priorityFeeLamports)}`);
-    console.log(`  base fee:      ${sol(p.baseFeeLamports)}`);
-    if (p.tip) {
-      console.log(`  tip account:   ${p.tip.account.toBase58()}`);
-      console.log(`  tip amount:    ${sol(p.tip.lamports)}`);
-    }
-    console.log(`  committed:     ${sol(committed)}`);
-  });
-
-  console.log(`\nTOTAL SOL COMMITTED: ${sol(total)}`);
-  console.log("  (max buy spend + priority fees + base fees + tip; excludes rent for mint/curve/metadata/token accounts)");
 }
 
 /** Index of the top-level instruction that failed, from the error or else the logs. */
@@ -284,7 +199,6 @@ async function main(): Promise<void> {
     mint,
     buyers,
     lamportsPerBuyer: LAMPORTS_PER_BUYER,
-    tokenAmountPerBuyer: TOKEN_AMOUNT_PER_BUYER,
     devBuyLamports: DEV_BUY_LAMPORTS,
     tipLamports: TIP_LAMPORTS,
     name: NAME,
@@ -298,7 +212,7 @@ async function main(): Promise<void> {
     return planFor(tx, `buyer ${i}`);
   });
 
-  await printPlan(plans);
+  await printPlan(plans, connection);
 
   const simUrl = process.env.JITO_SIM_URL?.trim();
   if (!simUrl) {
@@ -316,4 +230,3 @@ main().catch((err) => {
   console.error(err);
   process.exit(1);
 });
-
