@@ -1,5 +1,5 @@
 import { PublicKey } from "@solana/web3.js";
-import { MPL_TOKEN_METADATA, PUMP_PROGRAM } from "./constants.ts";
+import { FEE_PROGRAM, MPL_TOKEN_METADATA, PUMP_PROGRAM } from "./constants.ts";
 
 export function bondingCurvePda(mint: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync(
@@ -17,6 +17,22 @@ export function creatorVaultPda(creator: PublicKey): PublicKey {
     [Buffer.from("creator-vault"), creator.toBuffer()],
     PUMP_PROGRAM,
   )[0];
+}
+
+// Seeds below verified against a live mainnet buy (4Fv4vAyh…), accounts 12-14.
+export function globalVolumeAccumulatorPda(): PublicKey {
+  return PublicKey.findProgramAddressSync([Buffer.from("global_volume_accumulator")], PUMP_PROGRAM)[0];
+}
+
+export function userVolumeAccumulatorPda(user: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("user_volume_accumulator"), user.toBuffer()],
+    PUMP_PROGRAM,
+  )[0];
+}
+
+export function feeConfigPda(): PublicKey {
+  return PublicKey.findProgramAddressSync([Buffer.from("fee_config"), PUMP_PROGRAM.toBuffer()], FEE_PROGRAM)[0];
 }
 
 export function metadataPda(mint: PublicKey): PublicKey {
