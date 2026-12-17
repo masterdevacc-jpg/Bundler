@@ -14,7 +14,7 @@ export type CreateArgs = {
 
 export function buildCreateIx({ mint, creator, name, symbol, uri }: CreateArgs): TransactionInstruction {
   const bondingCurve = bondingCurvePda(mint.publicKey);
-  const associatedBondingCurve = getAssociatedTokenAddressSync(bondingCurve, mintAuthorityPda(), true);
+  const associatedBondingCurve = getAssociatedTokenAddressSync(mint.publicKey, bondingCurve, true);
 
   const data = Buffer.concat([
     discriminator("create"),
@@ -30,6 +30,7 @@ export function buildCreateIx({ mint, creator, name, symbol, uri }: CreateArgs):
     { pubkey: bondingCurve, isSigner: false, isWritable: true },
     { pubkey: associatedBondingCurve, isSigner: false, isWritable: true },
     { pubkey: GLOBAL, isSigner: false, isWritable: false },
+    { pubkey: MPL_TOKEN_METADATA, isSigner: false, isWritable: false },
     { pubkey: metadataPda(mint.publicKey), isSigner: false, isWritable: true },
     { pubkey: creator, isSigner: true, isWritable: true },
     { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
@@ -38,7 +39,6 @@ export function buildCreateIx({ mint, creator, name, symbol, uri }: CreateArgs):
     { pubkey: RENT, isSigner: false, isWritable: false },
     { pubkey: EVENT_AUTHORITY, isSigner: false, isWritable: false },
     { pubkey: PUMP_PROGRAM, isSigner: false, isWritable: false },
-    { pubkey: MPL_TOKEN_METADATA, isSigner: false, isWritable: false },
   ];
 
   return new TransactionInstruction({ programId: PUMP_PROGRAM, keys, data });

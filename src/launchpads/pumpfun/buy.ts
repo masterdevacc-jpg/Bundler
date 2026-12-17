@@ -2,7 +2,7 @@ import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.j
 import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { borshU64, discriminator } from "./discriminator.ts";
 import { EVENT_AUTHORITY, FEE_RECIPIENT, GLOBAL, PUMP_PROGRAM } from "./constants.ts";
-import { bondingCurvePda, creatorVaultPda, mintAuthorityPda } from "./accounts.ts";
+import { bondingCurvePda, creatorVaultPda } from "./accounts.ts";
 
 export type BuyArgs = {
   mint: PublicKey;
@@ -22,7 +22,7 @@ export function buildBuyIx({ mint, buyer, creator, tokenAmount, maxSolCost }: Bu
     { pubkey: FEE_RECIPIENT, isSigner: false, isWritable: true },
     { pubkey: mint, isSigner: false, isWritable: false },
     { pubkey: bondingCurve, isSigner: false, isWritable: true },
-    { pubkey: getAssociatedTokenAddressSync(bondingCurve, mintAuthorityPda(), true), isSigner: false, isWritable: true },
+    { pubkey: getAssociatedTokenAddressSync(mint, bondingCurve, true), isSigner: false, isWritable: true },
     { pubkey: getAssociatedTokenAddressSync(mint, buyer), isSigner: false, isWritable: true },
     { pubkey: buyer, isSigner: true, isWritable: true },
     { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
