@@ -1,0 +1,2 @@
+# Rules
+Never summarise between steps. After each tool call, immediately make the next one. Only stop when done or blocked three times on the same error.

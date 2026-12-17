@@ -8,6 +8,16 @@ export function bondingCurvePda(mint: PublicKey): PublicKey {
   )[0];
 }
 
+// The "v2" bonding curve (readonly), appended to buy/sell as account 16. Verified exact
+// against live mainnet buys: normal coins derive it under PUMP_PROGRAM (mayhem coins
+// derive the same seed under the Mayhem program). Passed uninitialized right after create.
+export function bondingCurveV2Pda(mint: PublicKey): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("bonding-curve-v2"), mint.toBuffer()],
+    PUMP_PROGRAM,
+  )[0];
+}
+
 export function mintAuthorityPda(): PublicKey {
   return PublicKey.findProgramAddressSync([Buffer.from("mint-authority")], PUMP_PROGRAM)[0];
 }
