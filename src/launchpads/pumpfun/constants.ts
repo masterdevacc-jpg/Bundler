@@ -25,4 +25,7 @@ export const BUYBACK_FEE_RECIPIENTS = [
 ].map((address) => new PublicKey(address));
 export const RENT = new PublicKey("SysvarRent111111111111111111111111111111111");
 
+// Fixed total token supply of a fresh pump.fun coin (the bonding curve's `token_total_supply`).
+export const TOKEN_TOTAL_SUPPLY = 1_000_000_000_000_000n;
+
 export const LAMPORTS_PER_SOL = 1_000_000_000;

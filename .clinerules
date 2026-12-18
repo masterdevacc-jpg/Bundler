@@ -1,2 +1,10 @@
 # Rules
 Never summarise between steps. After each tool call, immediately make the next one. Only stop when done or blocked three times on the same error.
+
+# Autonomy
+Work through milestones in order without asking. Run the acceptance test at each milestone end. Stop only on pass, or after three failures on the same step.
+# Money
+Simulate before every send. Never exceed maxTotalSol. Stop and ask before any live launch.
+# Quality
+Never summarise between steps. After each tool call, immediately make the next one.
+

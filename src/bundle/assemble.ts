@@ -36,10 +36,14 @@ export type AssembleOpts = {
   buyers: Keypair[];
   lamportsPerBuyer: bigint;
   devBuyLamports: bigint;
+  /** When set, size the buyers so the launch reaches this many tokens (dev buy fixed). */
+  targetTokens?: bigint;
   tipLamports: number;
   name: string;
   symbol: string;
   uri: string;
+  /** When false, no tip tx is added (the ladder builds one tip per bundle instead). */
+  includeTip?: boolean;
 };
 
 /** Cap the SOL a buy may spend, with headroom over the intended amount. */
@@ -78,6 +82,35 @@ function tokensForSol(solLamports: bigint, feeBps: bigint, vSol: bigint, vToken:
   return (vToken * solIn) / (vSol + solIn);
 }
 
+/** Cumulative tokens for a dev buy + `buyerCount` equal buyer buys on a fresh curve. */
+function simulateTokens(devLamports: bigint, perBuyer: bigint, buyerCount: number, feeBps: bigint): bigint {
+  let vSol = INITIAL_VIRTUAL_SOL_RESERVES;
+  let vToken = INITIAL_VIRTUAL_TOKEN_RESERVES;
+  const step = (sol: bigint): bigint => {
+    const solIn = (sol * 10_000n) / (10_000n + feeBps);
+    const out = (vToken * solIn) / (vSol + solIn);
+    vSol += solIn;
+    vToken -= out;
+    return out;
+  };
+  let tokens = step(devLamports);
+  for (let i = 0; i < buyerCount; i++) tokens += step(perBuyer);
+  return tokens;
+}
+
+/** Per-buyer SOL that reaches `targetTokens` (dev buy fixed), by binary search. */
+function solForTargetTokens(devLamports: bigint, buyerCount: number, targetTokens: bigint, feeBps: bigint): bigint {
+  if (buyerCount <= 0) return 0n;
+  let low = 0n;
+  let high = 100_000_000_000n; // 100 SOL upper bound for the search
+  for (let i = 0; i < 64; i++) {
+    const mid = (low + high) / 2n;
+    if (simulateTokens(devLamports, mid, buyerCount, feeBps) < targetTokens) low = mid + 1n;
+    else high = mid;
+  }
+  return low;
+}
+
 function buyIxs(
   mint: PublicKey,
   buyer: PublicKey,
@@ -109,6 +142,10 @@ export async function assembleBundle(opts: AssembleOpts): Promise<SignedBundle> 
   const feeBps = await readFeeBps(connection);
   const feeRecipient = await readFeeRecipient(connection);
 
+  const perBuyer = opts.targetTokens
+    ? solForTargetTokens(opts.devBuyLamports, buyers.length, opts.targetTokens, feeBps)
+    : opts.lamportsPerBuyer;
+
   // Walk the curve in bundle order (dev buy, then each buyer) so every buy asks for the exact
   // token amount its SOL buys; maxSolCost carries the headroom on top.
   let vSol = INITIAL_VIRTUAL_SOL_RESERVES;
@@ -122,7 +159,7 @@ export async function assembleBundle(opts: AssembleOpts): Promise<SignedBundle> 
   };
 
   const devTokens = step(opts.devBuyLamports);
-  const buyerBuys = buyers.map((buyer) => ({ buyer, tokens: step(opts.lamportsPerBuyer) }));
+  const buyerBuys = buyers.map((buyer) => ({ buyer, tokens: step(perBuyer) }));
 
   const createTx = buildTx(connection, creator, [
     buildCreateIx({ mint, creator, name: opts.name, symbol: opts.symbol, uri: opts.uri }),
@@ -133,7 +170,7 @@ export async function assembleBundle(opts: AssembleOpts): Promise<SignedBundle> 
     buildTx(
       connection,
       buyer.publicKey,
-      buyIxs(mintKey, buyer.publicKey, creator, feeRecipient, tokens, withHeadroom(opts.lamportsPerBuyer)),
+      buyIxs(mintKey, buyer.publicKey, creator, feeRecipient, tokens, withHeadroom(perBuyer)),
     ).then((tx) => sign(tx, [buyer])),
   );
 
@@ -142,5 +179,5 @@ export async function assembleBundle(opts: AssembleOpts): Promise<SignedBundle> 
     buildTipIx(creator, tipAccount, tipLamports(opts.tipLamports)),
   ]).then((tx) => sign(tx, [dev]));
 
-  return Promise.all([createTx, ...buyerTxs, tipTx]);
+  return Promise.all(opts.includeTip === false ? [createTx, ...buyerTxs] : [createTx, ...buyerTxs, tipTx]);
 }

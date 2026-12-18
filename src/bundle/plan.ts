@@ -8,6 +8,7 @@ export type TxPlan = {
   label: string;
   payer: PublicKey;
   buyLamports: bigint;
+  buyTokens: bigint;
   computeUnits: number;
   microLamports: bigint;
   priorityFeeLamports: bigint;
@@ -32,6 +33,7 @@ export function planFor(tx: VersionedTransaction, label: string): TxPlan {
   let computeUnits = 0;
   let microLamports = 0n;
   let buyLamports = 0n;
+  let buyTokens = 0n;
   let tip: TxPlan["tip"];
 
   for (const ix of tx.message.compiledInstructions) {
@@ -46,7 +48,11 @@ export function planFor(tx: VersionedTransaction, label: string): TxPlan {
     } else if (program.equals(PUMP_PROGRAM) && data.subarray(0, 8).equals(discriminator("buy"))) {
       // buy data: disc(8) + amount(u64)@8 + max_sol_cost(u64)@16 + flag(1). Read the cap back
       // out of the built tx so the plan reports what would actually be sent.
+      buyTokens += data.readBigUInt64LE(8);
       buyLamports += data.readBigUInt64LE(16);
+    } else if (program.equals(PUMP_PROGRAM) && data.subarray(0, 8).equals(discriminator("sell"))) {
+      // sell data: disc(8) + amount(u64)@8 + min_sol_output(u64)@16.
+      buyTokens += data.readBigUInt64LE(8);
     }
   }
 
@@ -54,6 +60,7 @@ export function planFor(tx: VersionedTransaction, label: string): TxPlan {
     label,
     payer: keys[0],
     buyLamports,
+    buyTokens,
     computeUnits,
     microLamports,
     priorityFeeLamports: (BigInt(computeUnits) * microLamports + 999_999n) / 1_000_000n,
