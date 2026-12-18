@@ -98,7 +98,7 @@ export async function planLadder(opts: AssembleOpts, ladder: LadderOpts): Promis
     entry.txs.push(ladderTxs[i]);
   });
 
-  for (const block of blockOrder) {
+  for (const block of [...new Set(blockOrder)]) {
     const entry = byBlock.get(block);
     if (!entry) continue;
     for (let start = 0; start < entry.buyers.length; start += perBundle) {

@@ -8,8 +8,7 @@ import { buildTipIx, buildTx, sign } from "./tx.ts";
 import { tipAccountQueue, tipLamports } from "./tip.ts";
 import type { SignedBundle } from "./types.ts";
 
-const MAX_BUYERS = 3;
-
+const MAX_BUYERS_PER_BUNDLE = 3;
 // Initial pump.fun bonding curve reserves. The dev buy lands first on a fresh
 // curve, so its token output is deterministic given these values.
 const INITIAL_VIRTUAL_SOL_RESERVES = 30_000_000_000n;
@@ -132,10 +131,6 @@ function buyIxs(
 
 export async function assembleBundle(opts: AssembleOpts): Promise<SignedBundle> {
   const { connection, dev, mint, buyers } = opts;
-
-  if (buyers.length > MAX_BUYERS) {
-    throw new Error(`max ${MAX_BUYERS} buyers per bundle, got ${buyers.length}`);
-  }
 
   const creator = dev.publicKey;
   const mintKey = mint.publicKey;
