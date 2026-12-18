@@ -6,7 +6,8 @@ import { assembleBundle } from "./bundle/assemble.ts";
 import { planFor, printPlan, totalCommitted, sol } from "./bundle/plan.ts";
 import { submitBundle, waitForBundle } from "./bundle/submit.ts";
 import { uploadMetadata } from "./metadata.ts";
-import { auditWallets, launchTargets, printAudit } from "./funding/auditor.ts";
+import { auditWallets, printAudit } from "./funding/auditor.ts";
+import { launchTargets } from "./funding/targets.ts";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 

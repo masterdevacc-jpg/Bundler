@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { Keypair, PublicKey, SystemProgram, Transaction, sendAndConfirmTransaction } from "@solana/web3.js";
 import { connection } from "../rpc/connection.ts";
-import { loadWallets } from "../wallet/load.ts";
+import { launchTargets } from "./targets.ts";
 import { loadTreasury } from "./treasury.ts";
 import { recordFundingEdge } from "../db/fundingEvents.ts";
 
@@ -47,15 +47,14 @@ async function sendRetrying(from: Keypair, to: PublicKey, lamports: bigint): Pro
  */
 async function main(): Promise<void> {
   const treasury = loadTreasury();
-  const wallets = loadWallets();
+  const targets = launchTargets();
   const arg = process.argv[2];
   const baseTarget = arg ? BigInt(Math.round(Number(arg) * 1_000_000_000)) : TARGET_LAMPORTS;
 
   console.log(`treasury: ${treasury.publicKey.toBase58()}`);
-  console.log(`targets:  ${wallets.length} wallet(s), ~${Number(baseTarget) / 1e9} SOL each\n`);
+  console.log(`targets:  ${targets.length} wallet(s) (dev + buyers), ~${Number(baseTarget) / 1e9} SOL each\n`);
 
-  for (const wallet of wallets) {
-    const target = wallet.publicKey;
+  for (const target of targets) {
     const hop = Keypair.generate();
     const amount = nonRoundAmount(baseTarget);
     const hopFunding = amount + HOP_FEE_LAMPORTS;
@@ -81,7 +80,7 @@ async function main(): Promise<void> {
     console.log(`${target.toBase58()}  <- hop ${hop.publicKey.toBase58()}  amount ${amount} lamports`);
   }
 
-  console.log(`\nDone. Funded ${wallets.length} wallet(s); edges recorded in funding_events.`);
+  console.log(`\nDone. Funded ${targets.length} wallet(s); edges recorded in funding_events.`);
 }
 
 main().catch((err) => {

@@ -1,7 +1,7 @@
 import "dotenv/config";
-import { readFileSync } from "node:fs";
 import { Connection, PublicKey, SystemProgram, VersionedTransactionResponse } from "@solana/web3.js";
 import { connection } from "../rpc/connection.ts";
+import { launchTargets } from "./targets.ts";
 
 // How many recent signatures per wallet to walk.
 const SIG_SCAN_LIMIT = 100;
@@ -100,19 +100,6 @@ export async function auditWallets(targets: PublicKey[], conn: Connection = conn
   const offenders = funders.filter((funder) => funder.targets.length > 1).map((f) => ({ funder: f.funder, targets: f.targets }));
   const score = offenders.reduce((sum, f) => sum + (f.targets.length - 1), 0);
   return { targets: targets.map((t) => t.toBase58()), edges, funders, offenders, score, ok: offenders.length === 0 };
-}
-
-/** The wallets that launch together: the dev wallet plus `buyerCount` buyers (from config). */
-export function launchTargets(): PublicKey[] {
-  const wallets = JSON.parse(readFileSync("wallets.json", "utf8")) as { address: string }[];
-  let buyerCount = 3;
-  try {
-    const cfg = JSON.parse(readFileSync("config/launch.json", "utf8")) as { buyerCount?: number };
-    if (typeof cfg.buyerCount === "number") buyerCount = cfg.buyerCount;
-  } catch {
-    // no config file; fall back to 3 buyers
-  }
-  return wallets.slice(0, 1 + buyerCount).map((wallet) => new PublicKey(wallet.address));
 }
 
 export function printAudit(report: AuditReport): void {
