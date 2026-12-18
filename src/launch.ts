@@ -6,6 +6,7 @@ import { assembleBundle } from "./bundle/assemble.ts";
 import { planFor, printPlan, totalCommitted, sol } from "./bundle/plan.ts";
 import { submitBundle, waitForBundle } from "./bundle/submit.ts";
 import { uploadMetadata } from "./metadata.ts";
+import { auditWallets, launchTargets, printAudit } from "./funding/auditor.ts";
 
 const LAMPORTS_PER_SOL = 1_000_000_000;
 
@@ -79,6 +80,13 @@ async function main(): Promise<void> {
   console.log(`\nmaxTotalSol: ${cfg.maxTotalSol} SOL (${maxTotalLamports} lamports)`);
   if (total > maxTotalLamports) {
     throw new Error(`aborting: total committed ${sol(total)} exceeds maxTotalSol ${cfg.maxTotalSol} SOL`);
+  }
+
+  console.log("\n=== PREFLIGHT: funding audit ===");
+  const audit = await auditWallets(launchTargets());
+  printAudit(audit);
+  if (!audit.ok) {
+    throw new Error("preflight failed: a funder feeds more than one target wallet");
   }
 
   console.log("\n=== SUBMIT ===");

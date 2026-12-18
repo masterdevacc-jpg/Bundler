@@ -6,7 +6,10 @@
     "typecheck": "tsc --noEmit",
     "wallet:gen": "tsx src/wallet/generate.ts",
     "dry:run": "tsx src/launchpads/pumpfun/dryRun.ts",
-    "launch": "tsx src/launch.ts"
+    "launch": "tsx src/launch.ts",
+    "funding:fund": "tsx src/funding/hops.ts",
+    "funding:warm": "tsx src/funding/warm.ts",
+    "funding:audit": "tsx src/funding/auditor.ts"
   },
   "dependencies": {
     "@solana/spl-token": "^0.4.9",
