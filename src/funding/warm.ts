@@ -53,15 +53,17 @@ function randomAddress(): string {
   return Keypair.generate().publicKey.toBase58();
 }
 
-/** 3-10 actions at random times over a 4-14 day window: one Jupiter swap, the rest small transfers / dust. */
+/** 3-10 actions: the first batch is due now, the rest stay spread over a 4-14 day window. */
 function planWallet(): WarmAction[] {
   const count = randInt(MIN_ACTIONS, MAX_ACTIONS);
+  const firstBatch = Math.max(1, Math.ceil(count / 3));
   const span = randInt(MIN_DAYS, MAX_DAYS) * DAY_MS;
   const now = Date.now();
-  const times = Array.from({ length: count }, () => now + Math.floor(Math.random() * span)).sort((a, b) => a - b);
   const swapAt = randInt(0, count - 1);
 
-  return times.map((dueTs, i) => {
+  return Array.from({ length: count }, (_, i) => {
+    // First batch: due immediately. Later batches: a random point over the next 4-14 days.
+    const dueTs = i < firstBatch ? now : now + Math.floor(Math.random() * span);
     if (i === swapAt) {
       return { id: `${dueTs}-swap-${i}`, type: "swap", dueTs, amount: randInt(2_000_000, 8_000_000), done: false };
     }

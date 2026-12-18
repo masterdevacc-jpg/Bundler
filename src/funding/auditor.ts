@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { pathToFileURL } from "node:url";
 import { Connection, PublicKey, SystemProgram, VersionedTransactionResponse } from "@solana/web3.js";
 import { connection } from "../rpc/connection.ts";
 import { launchTargets } from "./targets.ts";
@@ -129,8 +130,12 @@ async function main(): Promise<void> {
   if (!report.ok) process.exitCode = 1;
 }
 
-main().catch((err) => {
-  console.error("\nAudit failed:");
-  console.error(err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+// Only run the CLI when this file is executed directly — importing it (e.g. from launch.ts)
+// must not trigger an audit.
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error("\nAudit failed:");
+    console.error(err instanceof Error ? err.message : err);
+    process.exit(1);
+  });
+}
