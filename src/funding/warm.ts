@@ -10,7 +10,7 @@ import {
   sendAndConfirmTransaction,
 } from "@solana/web3.js";
 import { connection } from "../rpc/connection.ts";
-import { loadWallets } from "../wallet/load.ts";
+import { launchWallets } from "./targets.ts";
 
 const STATE_PATH = process.env.WARM_STATE?.trim() || "state/warm_queue.json";
 const MIN_ACTIONS = 3;
@@ -108,7 +108,7 @@ async function jupiterSwap(wallet: Keypair, lamports: number): Promise<string> {
 }
 
 async function main(): Promise<void> {
-  const wallets = loadWallets();
+  const wallets = launchWallets();
   const state = loadState();
   const now = Date.now();
 
