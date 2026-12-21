@@ -12,6 +12,7 @@ type LaunchConfig = {
   imagePath: string;
   buyerCount: number;
   devBuyLamports: number;
+  devBuyPct?: number;
   lamportsPerBuyer: number;
   tipLamports: number;
   maxTotalSol: number;
@@ -49,6 +50,7 @@ async function main(): Promise<void> {
       buyers,
       lamportsPerBuyer: BigInt(cfg.lamportsPerBuyer),
       devBuyLamports: BigInt(cfg.devBuyLamports),
+      devBuyPct: cfg.devBuyPct,
       tipLamports: cfg.tipLamports,
       name: cfg.name,
       symbol: cfg.symbol,

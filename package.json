@@ -10,6 +10,8 @@
     "sell": "tsx src/sell.ts",
     "sweep": "tsx src/sweep.ts",
     "ladder:preview": "tsx src/ladder.ts",
+    "fleet": "tsx src/funding/fleet.ts",
+    "migrate": "tsx src/migrate.ts",
     "funding:fund": "tsx src/funding/hops.ts",
     "funding:warm": "tsx src/funding/warm.ts",
     "funding:audit": "tsx src/funding/auditor.ts"
