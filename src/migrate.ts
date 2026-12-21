@@ -72,13 +72,20 @@ async function buildLegTx(leg: Leg, mint: PublicKey, creator: PublicKey, feeReci
   return sign(await buildTx(connection, leg.wallet.publicKey, [ix]), [leg.wallet]);
 }
 
-function detectorGreen(d: { bundlerPct: number | null; snipersPct: number | null; insidersPct: number | null; topHolderPct: number | null }): boolean {
-  return (
-    d.bundlerPct !== null && d.bundlerPct < 15 &&
-    d.snipersPct !== null && d.snipersPct === 0 &&
-    d.insidersPct !== null && d.insidersPct === 0 &&
-    d.topHolderPct !== null && d.topHolderPct < 15
-  );
+type DetectorReading = { bundlerPct: number | null; snipersPct: number | null; insidersPct: number | null; topHolderPct: number | null };
+
+/**
+ * The migration stops the moment any of these is true, measured with the position still held:
+ * insiders non-zero, net supply drift over 1%, or the detector green (bundler <= bundlerGreenPct
+ * AND top10 <= 15). The 20-bundle cap is the loop condition.
+ */
+function stopReason(d: DetectorReading, bundlerGreenPct: number, driftPct: number | null): string | null {
+  if (d.insidersPct !== null && d.insidersPct > 0) return "insiders non-zero";
+  if (driftPct !== null && driftPct > 1) return "net supply drift over 1%";
+  if (d.bundlerPct !== null && d.topHolderPct !== null && d.bundlerPct <= bundlerGreenPct && d.topHolderPct <= 15) {
+    return `detector green (bundler ${d.bundlerPct}% <= ${bundlerGreenPct}%, top10 ${d.topHolderPct}% <= 15%)`;
+  }
+  return null;
 }
 
 async function main(): Promise<void> {
@@ -100,17 +107,25 @@ async function main(): Promise<void> {
   };
   saveState(state);
 
-  console.log(`migrate ${mint.toBase58()} — resuming at bundle ${state.bundleIndex}`);
+  let bundlerGreenPct = 5;
+  try {
+    const cfg = JSON.parse(readFileSync("config/launch.json", "utf8")) as { bundlerGreenPct?: number };
+    if (typeof cfg.bundlerGreenPct === "number") bundlerGreenPct = cfg.bundlerGreenPct;
+  } catch {
+    // default 5
+  }
+  console.log(`migrate ${mint.toBase58()} — resuming at bundle ${state.bundleIndex}, bundlerGreenPct ${bundlerGreenPct}`);
   let replacementCursor = Math.min(state.bundleIndex * 2, Math.max(0, fleet.length - 1));
 
   for (; state.bundleIndex < MAX_BUNDLES; ) {
     if (state.bundleIndex > 0 && state.bundleIndex % 4 === 0) {
       const det = await readDetector(state.mint);
       state.launchWindowBundlerPct = state.launchWindowBundlerPct ?? det.bundlerPct;
+      state.finalBundlerPct = det.bundlerPct;
       console.log(`[detector] bundle ${state.bundleIndex}: bundler=${det.bundlerPct} snipers=${det.snipersPct} insiders=${det.insidersPct} top10=${det.topHolderPct}`);
-      if (detectorGreen(det)) {
-        state.finalBundlerPct = det.bundlerPct;
-        state.haltReason = "detector green";
+      const reason = stopReason(det, bundlerGreenPct, state.netSupplyDriftPct);
+      if (reason) {
+        state.haltReason = reason;
         saveState(state);
         break;
       }
@@ -187,6 +202,11 @@ async function main(): Promise<void> {
       : 0;
     saveState(state);
     console.log(`bundle ${state.bundleIndex - 1} done: sold ${soldNow} bought ${boughtNow} | drift ${state.netSupplyDriftPct}% | drained ${state.drainedWallets.length}`);
+    if (state.netSupplyDriftPct !== null && state.netSupplyDriftPct > 1) {
+      state.haltReason = "net supply drift over 1%";
+      saveState(state);
+      break;
+    }
   }
 
   if (state.haltReason === null) state.haltReason = `reached MAX_BUNDLES (${MAX_BUNDLES})`;

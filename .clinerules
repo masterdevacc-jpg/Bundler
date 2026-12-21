@@ -7,4 +7,6 @@ Work through milestones in order without asking. Run the acceptance test at each
 Simulate before every send. Never exceed maxTotalSol. Stop and ask before any live launch.
 # Quality
 Never summarise between steps. After each tool call, immediately make the next one.
+No side effects at import time: every executable module guards main() behind the
+pathToFileURL(process.argv[1]) check so importing it never runs anything.
 

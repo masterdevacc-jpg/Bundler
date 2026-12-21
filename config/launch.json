@@ -19,5 +19,6 @@
   "tipFloorPercentile": 95,
   "targetSupplyPct": 15,
   "supplyBandPct": 3,
+  "bundlerGreenPct": 5,
   "metadataUri": "https://raw.githubusercontent.com/masterdevacc-jpg/Bundler/main/assets/metadata.json"
 }
