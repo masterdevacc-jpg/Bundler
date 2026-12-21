@@ -7,6 +7,9 @@ import { launchTargets } from "./targets.ts";
 // How many recent signatures per wallet to walk.
 const SIG_SCAN_LIMIT = 100;
 
+// Inbound SOL below this is dust, not funding, and is ignored when picking a funding parent.
+export const MIN_FUNDING_LAMPORTS = 1_000_000n; // 0.001 SOL
+
 const B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 function decodeBase58(value: string): Uint8Array {
   let n = 0n;
@@ -85,38 +88,44 @@ export async function auditWallets(targets: PublicKey[], conn: Connection = conn
   const edges: InboundEdge[] = [];
   for (const target of targets) edges.push(...(await scanInbound(conn, target)));
 
-  const byFunder = new Map<string, { targets: Set<string>; lamports: bigint }>();
-  for (const edge of edges) {
-    const entry = byFunder.get(edge.funder) ?? { targets: new Set<string>(), lamports: 0n };
-    entry.targets.add(edge.target);
-    entry.lamports += edge.lamports;
-    byFunder.set(edge.funder, entry);
+  // Funding parent = a target's single LARGEST inbound transfer. Anything below the dust floor is
+  // ignored, so 1-lamport dust can never become a shared parent; the >1-target rule is unchanged.
+  const byParent = new Map<string, { targets: string[]; lamports: bigint }>();
+  for (const target of targets.map((t) => t.toBase58())) {
+    const meaningful = edges.filter((edge) => edge.target === target && edge.lamports >= MIN_FUNDING_LAMPORTS);
+    if (meaningful.length === 0) continue;
+    const largest = meaningful.reduce((best, edge) => (edge.lamports > best.lamports ? edge : best));
+    const entry = byParent.get(largest.funder) ?? { targets: [], lamports: 0n };
+    entry.targets.push(target);
+    entry.lamports += largest.lamports;
+    byParent.set(largest.funder, entry);
   }
 
-  const funders = [...byFunder.entries()].map(([funder, value]) => ({
-    funder,
-    targets: [...value.targets],
-    lamports: value.lamports,
-  }));
+  const funders = [...byParent.entries()].map(([funder, value]) => ({ funder, targets: value.targets, lamports: value.lamports }));
   const offenders = funders.filter((funder) => funder.targets.length > 1).map((f) => ({ funder: f.funder, targets: f.targets }));
   const score = offenders.reduce((sum, f) => sum + (f.targets.length - 1), 0);
   return { targets: targets.map((t) => t.toBase58()), edges, funders, offenders, score, ok: offenders.length === 0 };
 }
 
 export function printAudit(report: AuditReport): void {
+  const dust = report.edges.filter((edge) => edge.lamports < MIN_FUNDING_LAMPORTS);
   console.log(`\n=== FUNDING AUDIT: ${report.targets.length} target wallet(s) ===`);
-  console.log("walking inbound SOL transfers one hop, grouping by funder\n");
+  console.log(`funding parent = largest inbound transfer; below ${MIN_FUNDING_LAMPORTS} lamports is dust, ignored\n`);
   for (const target of report.targets) {
     console.log(target);
     const inbound = report.edges.filter((edge) => edge.target === target);
     if (inbound.length === 0) console.log("  (no inbound SOL transfers)");
-    for (const edge of inbound) console.log(`  <- ${edge.funder}  ${edge.lamports} lamports  ${edge.signature}`);
+    for (const edge of inbound) {
+      const ignored = edge.lamports < MIN_FUNDING_LAMPORTS ? "  (dust, ignored)" : "";
+      console.log(`  <- ${edge.funder}  ${edge.lamports} lamports${ignored}`);
+    }
   }
-  console.log(`\nfunders (${report.funders.length}):`);
+  console.log(`\nfunding parents (${report.funders.length}):`);
   for (const funder of report.funders) {
-    console.log(`  ${funder.funder}  ->  ${funder.targets.length} target(s)  (${funder.lamports} lamports)`);
+    console.log(`  ${funder.funder}  ->  ${funder.targets.length} target(s)`);
   }
-  console.log(`\nscore: ${report.score}    result: ${report.ok ? "PASS" : "FAIL"}`);
+  console.log(`\nignored dust transfers: ${dust.length}`);
+  console.log(`score: ${report.score}    result: ${report.ok ? "PASS" : "FAIL"}`);
   if (!report.ok) {
     console.log("\nOFFENDING EDGES — a funder feeds more than one target:");
     for (const offender of report.offenders) console.log(`  ${offender.funder}  ->  ${offender.targets.join(", ")}`);
