@@ -74,6 +74,15 @@ async function main(): Promise<void> {
     }));
   console.log(`metadataUri: ${metadataUri}${cfg.metadataUri ? " (from config)" : ""}`);
 
+  // Preflight FIRST, then build the ladder right before the submit loop, so every bundle carries a
+  // fresh blockhash (bundles pre-built before the 2-3 min audit go stale and are rejected).
+  console.log("\n=== PREFLIGHT: funding audit ===");
+  const audit = await auditWallets(launchTargets());
+  printAudit(audit);
+  if (!audit.ok) {
+    throw new Error("preflight failed: a funder feeds more than one target wallet");
+  }
+
   const plan = await planLadder(
     {
       connection,
@@ -96,13 +105,6 @@ async function main(): Promise<void> {
   console.log(`\nmaxTotalSol: ${cfg.maxTotalSol} SOL (${maxTotalLamports} lamports)`);
   if (total > maxTotalLamports) {
     throw new Error(`aborting: total committed ${sol(total)} exceeds maxTotalSol ${cfg.maxTotalSol} SOL`);
-  }
-
-  console.log("\n=== PREFLIGHT: funding audit ===");
-  const audit = await auditWallets(launchTargets());
-  printAudit(audit);
-  if (!audit.ok) {
-    throw new Error("preflight failed: a funder feeds more than one target wallet");
   }
 
   console.log("\n=== SUBMIT LADDER ===");
